@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' wss://entrypoint-finney.opentensor.ai wss://lite.chain.opentensor.ai https://api.coingecko.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#04060c">
+<meta name="description" content="Create a Bittensor wallet and add a proxy in a few clicks. Keys are made and encrypted in your browser.">
+<title>TAO Gateway · Your wallet for the Bittensor economy</title>
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<canvas id="bg-net" class="bg-net" aria-hidden="true"></canvas>
+<div class="bg-glow bg-glow--a" aria-hidden="true"></div>
+<div class="bg-glow bg-glow--b" aria-hidden="true"></div>
+<div class="bg-grain" aria-hidden="true"></div>
+
+<div id="framed-warning" class="framed-warning" hidden>
+  <p>For your safety this wallet page does not run inside another site. Open it directly in your browser.</p>
+</div>
+
+<header class="nav">
+  <a class="brand" href="#top" aria-label="TAO Gateway home">
+    <span class="brand__coin" aria-hidden="true">τ</span>
+    <span class="brand__name">TAO <b>Gateway</b></span>
+  </a>
+  <nav class="nav__links" aria-label="Sections">
+    <a href="#create">Create wallet</a>
+    <a href="#proxy">Add proxy</a>
+    <a href="#wallets">My wallets</a>
+  </nav>
+  <div class="net-pill" id="net-pill" data-state="connecting" role="status" aria-live="polite">
+    <span class="net-pill__dot" aria-hidden="true"></span>
+    <span id="net-text">Connecting to Bittensor…</span>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero__copy">
+      <p class="eyebrow"><span class="eyebrow__spark" aria-hidden="true"></span>Bittensor · the decentralized AI economy</p>
+      <h1 class="hero__title">Put your <span class="grad-text">TAO</span> to work in the <span class="gold-text">AI&nbsp;economy</span></h1>
+      <p class="hero__lead">Bittensor pays out fresh TAO every 12 seconds to the networks building open AI. Create your wallet in under a minute, then let a wallet you trust manage it for you.</p>
+      <div class="hero__cta">
+        <a class="btn btn--primary btn--lg" href="#create">
+          Create my wallet
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <a class="btn btn--ghost btn--lg" href="#proxy">Add a proxy</a>
+      </div>
+      <ul class="trust">
+        <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8-7 9-4-1-7-4.6-7-9V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Keys made in your browser</li>
+        <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 018 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Encrypted with your password</li>
+        <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Ready in under a minute</li>
+      </ul>
+    </div>
+
+    <div class="hero__visual" aria-hidden="true">
+      <div class="orb">
+        <div class="orb__halo"></div>
+        <div class="orb__ring orb__ring--1"><span class="orb__sat"></span></div>
+        <div class="orb__ring orb__ring--2"><span class="orb__sat orb__sat--gold"></span></div>
+        <div class="orb__ring orb__ring--3"><span class="orb__sat"></span></div>
+        <div class="coin">
+          <div class="coin__edge"></div>
+          <div class="coin__face"><span>τ</span></div>
+          <div class="coin__shine"></div>
+        </div>
+        <div class="float-chip float-chip--a">
+          <span class="float-chip__label">TAO price</span>
+          <span class="float-chip__value" id="chip-price">—</span>
+        </div>
+        <div class="float-chip float-chip--b">
+          <span class="float-chip__label">Total staked</span>
+          <span class="float-chip__value" id="chip-staked">—</span>
+        </div>
+        <div class="float-chip float-chip--c">
+          <span class="float-chip__pulse"></span>
+          <span class="float-chip__label">New block</span>
+          <span class="float-chip__value" id="chip-block">—</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats" aria-label="Live Bittensor network numbers">
+    <div class="stat">
+      <span class="stat__label">TAO price</span>
+      <span class="stat__value" id="st-price">—</span>
+      <span class="stat__sub" id="st-change">&nbsp;</span>
+    </div>
+    <div class="stat">
+      <span class="stat__label">TAO staked on the network</span>
+      <span class="stat__value" id="st-staked">—</span>
+      <span class="stat__sub" id="st-staked-usd">&nbsp;</span>
+    </div>
+    <div class="stat">
+      <span class="stat__label">AI subnets on Bittensor</span>
+      <span class="stat__value" id="st-subnets">—</span>
+      <span class="stat__sub">each one a live AI marketplace</span>
+    </div>
+    <div class="stat stat--block">
+      <span class="stat__label">Latest block</span>
+      <span class="stat__value" id="st-block">—</span>
+      <span class="stat__sub">new TAO rewards every ~12 s</span>
+      <span class="stat__bar" aria-hidden="true"><span id="st-block-bar"></span></span>
+    </div>
+  </section>
+  <p class="stats__source">Live from Bittensor mainnet<span id="price-source"> · price from CoinGecko</span></p>
+
+  <section class="steps" aria-labelledby="steps-title">
+    <h2 id="steps-title" class="section-title">Three steps to put your <span class="grad-text">TAO to work</span></h2>
+    <ol class="steps__list">
+      <li class="step">
+        <span class="step__num">1</span>
+        <h3>Create your wallet</h3>
+        <p>Pick a name and a password. You get your Bittensor address and a 12-word recovery phrase.</p>
+      </li>
+      <li class="step">
+        <span class="step__num">2</span>
+        <h3>Fund it with TAO</h3>
+        <p>Send TAO to your new address from an exchange or another wallet. About <b>0.1 TAO</b> covers the proxy deposit.</p>
+      </li>
+      <li class="step">
+        <span class="step__num">3</span>
+        <h3>Add your proxy</h3>
+        <p>Let a wallet you trust act for yours. Your password and recovery phrase never leave this device.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="actions" aria-label="Wallet actions">
+    <article class="card" id="create">
+      <div class="card__glow" aria-hidden="true"></div>
+      <header class="card__head">
+        <span class="card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 7.5A2.5 2.5 0 016.5 5H17a1 1 0 011 1v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4" y="7.5" width="16" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="13.5" r="1.4" fill="currentColor"/></svg>
+        </span>
+        <div>
+          <p class="card__kicker">Start here</p>
+          <h2 class="card__title">Create wallet</h2>
+        </div>
+      </header>
+      <p class="card__desc">A brand-new Bittensor wallet, generated right here in your browser. Nobody else ever sees its keys.</p>
+      <form id="create-form" class="form" novalidate autocomplete="off">
+        <label class="field">
+          <span class="field__label">Wallet name</span>
+          <input id="wallet-name" class="input" type="text" maxlength="32" placeholder="e.g. my-tao-wallet" spellcheck="false" autocapitalize="off" required>
+          <span class="field__error" id="wallet-name-error" role="alert"></span>
+        </label>
+        <button class="btn btn--primary btn--block" type="submit">
+          Create wallet
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </form>
+      <ul class="card__points">
+        <li>Standard Bittensor wallet, works with btcli and other wallet apps</li>
+        <li>Stored only in this browser, encrypted with your password</li>
+      </ul>
+    </article>
+
+    <article class="card card--alt" id="proxy">
+      <div class="card__glow" aria-hidden="true"></div>
+      <header class="card__head">
+        <span class="card__icon card__icon--gold" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26"><circle cx="7" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="17" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.7 10.6l4.6-2.3M9.7 13.4l4.6 2.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        </span>
+        <div>
+          <p class="card__kicker">When your wallet has TAO</p>
+          <h2 class="card__title">Add proxy</h2>
+        </div>
+      </header>
+      <p class="card__desc">Give another wallet permission to act for yours, so it can trade and stake for you.</p>
+      <form id="proxy-form" class="form" novalidate autocomplete="off">
+        <label class="field">
+          <span class="field__label">Wallet address <span class="field__aside">your wallet</span></span>
+          <input id="real-address" class="input input--mono" type="text" list="my-wallet-options" placeholder="5… (a wallet created here)" spellcheck="false" autocapitalize="off" required>
+          <span class="field__hint" id="real-address-hint"></span>
+          <span class="field__error" id="real-address-error" role="alert"></span>
+        </label>
+        <datalist id="my-wallet-options"></datalist>
+        <label class="field">
+          <span class="field__label">Proxy wallet address <span class="field__aside">the wallet you trust</span></span>
+          <input id="proxy-address" class="input input--mono" type="text" placeholder="5…" spellcheck="false" autocapitalize="off" required>
+          <span class="field__error" id="proxy-address-error" role="alert"></span>
+        </label>
+        <button class="btn btn--gold btn--block" type="submit" id="proxy-submit">
+          <span class="btn__label">Add proxy</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <p class="form__note" id="proxy-form-note" role="alert"></p>
+      </form>
+    </article>
+  </section>
+
+  <section class="wallets" id="wallets" aria-labelledby="wallets-title">
+    <div class="section-head">
+      <h2 id="wallets-title" class="section-title">My wallets</h2>
+      <p class="section-sub">Stored encrypted in this browser only. Balances update every block.</p>
+    </div>
+    <div class="wallets__total" id="wallets-total" hidden>
+      <span class="wallets__total-label">Total balance</span>
+      <span class="wallets__total-value" id="wallets-total-tao">0 TAO</span>
+      <span class="wallets__total-usd" id="wallets-total-usd"></span>
+    </div>
+    <ul class="wallet-list" id="wallet-list"></ul>
+    <div class="empty" id="wallets-empty">
+      <span class="empty__coin" aria-hidden="true">τ</span>
+      <p>No wallets yet. <a href="#create">Create your first one</a> and it will show up here.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer__brand"><span class="brand__coin brand__coin--sm" aria-hidden="true">τ</span> TAO Gateway</div>
+  <p>Your keys are created and encrypted in this browser and are never sent anywhere. Keep your recovery phrase offline: it is the only way to restore your wallet if this browser's data is lost.</p>
+  <p class="footer__risk">TAO is a crypto asset and its price moves. Rewards are not guaranteed. Only add a proxy you trust.</p>
+</footer>
+
+<!-- Step 1b: password for a new wallet -->
+<dialog class="dialog" id="dlg-password" aria-labelledby="dlg-password-title">
+  <form class="dialog__body" id="password-form" novalidate autocomplete="off">
+    <div class="dialog__icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 018 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    </div>
+    <h2 class="dialog__title" id="dlg-password-title">Set a password for <span id="pw-wallet-name" class="hl"></span></h2>
+    <p class="dialog__text">This password locks your wallet in this browser. You will need it to approve actions such as adding a proxy.</p>
+    <label class="field">
+      <span class="field__label">Password</span>
+      <span class="input-wrap">
+        <input id="pw-1" class="input" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required>
+        <button type="button" class="input-eye" data-eye="pw-1" aria-label="Show password"></button>
+      </span>
+      <span class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+      <span class="field__hint" id="pw-strength">&nbsp;</span>
+    </label>
+    <label class="field">
+      <span class="field__label">Confirm password</span>
+      <span class="input-wrap">
+        <input id="pw-2" class="input" type="password" autocomplete="new-password" placeholder="Type it again" required>
+        <button type="button" class="input-eye" data-eye="pw-2" aria-label="Show password"></button>
+      </span>
+      <span class="field__error" id="pw-error" role="alert"></span>
+    </label>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--ghost" data-close>Cancel</button>
+      <button type="submit" class="btn btn--primary" id="pw-submit"><span class="btn__label">Create wallet</span></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Step 1c: wallet created -->
+<dialog class="dialog dialog--wide" id="dlg-created" aria-labelledby="dlg-created-title">
+  <div class="dialog__body">
+    <div class="success-mark" aria-hidden="true">
+      <svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M15 27l7 7 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <h2 class="dialog__title" id="dlg-created-title">Wallet <span id="created-name" class="hl"></span> is ready</h2>
+    <p class="dialog__text">Send TAO to this address to fund it.</p>
+
+    <div class="secret-block">
+      <span class="field__label">Wallet address</span>
+      <div class="copy-row">
+        <code class="copy-row__value" id="created-address"></code>
+        <button type="button" class="btn btn--small" id="copy-address">Copy</button>
+      </div>
+    </div>
+
+    <div class="secret-block secret-block--danger">
+      <span class="field__label">Recovery phrase (12 words)</span>
+      <div class="copy-row">
+        <input id="created-mnemonic" class="input input--secret" type="password" readonly tabindex="-1" autocomplete="off" aria-label="Recovery phrase, hidden. Use the Copy button.">
+        <button type="button" class="btn btn--small btn--gold-soft" id="copy-mnemonic">Copy</button>
+      </div>
+      <p class="secret-block__warn">This phrase is the master key to your TAO. Paste it somewhere safe and offline. Anyone who has it can take your funds, and nobody can recover it for you.</p>
+    </div>
+
+    <label class="check">
+      <input type="checkbox" id="saved-check">
+      <span class="check__box" aria-hidden="true"></span>
+      <span>I have saved my recovery phrase somewhere safe</span>
+    </label>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--primary btn--block" id="created-done" disabled>Done</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Step 3b: proxy approval -->
+<dialog class="dialog dialog--wide" id="dlg-proxy" aria-labelledby="dlg-proxy-title">
+  <!-- Review + password -->
+  <form class="dialog__body" id="proxy-confirm-form" data-view="confirm" novalidate autocomplete="off">
+    <div class="dialog__icon dialog__icon--gold" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28"><circle cx="7" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="17" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.7 10.6l4.6-2.3M9.7 13.4l4.6 2.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    </div>
+    <h2 class="dialog__title" id="dlg-proxy-title">Approve your proxy</h2>
+    <dl class="review">
+      <div><dt>Your wallet</dt><dd><b id="rv-name"></b><code id="rv-real"></code></dd></div>
+      <div><dt>Proxy wallet</dt><dd><code id="rv-proxy"></code></dd></div>
+      <div><dt>Permission</dt><dd><span class="tag tag--gold"><span class="tag__dot"></span>Any (full access)</span></dd></div>
+      <div><dt>Deposit (refundable)</dt><dd id="rv-deposit"></dd></div>
+      <div><dt>Network fee</dt><dd id="rv-fee"></dd></div>
+      <div><dt>Wallet balance</dt><dd id="rv-balance"></dd></div>
+    </dl>
+    <p class="notice notice--gold"><b>Any</b> means the proxy wallet can do everything your wallet can, including moving all of its TAO and stake. Continue only if you trust the owner of the proxy wallet.</p>
+    <label class="field">
+      <span class="field__label">Wallet password</span>
+      <span class="input-wrap">
+        <input id="proxy-password" class="input" type="password" autocomplete="current-password" placeholder="The password of this wallet" required>
+        <button type="button" class="input-eye" data-eye="proxy-password" aria-label="Show password"></button>
+      </span>
+      <span class="field__error" id="proxy-password-error" role="alert"></span>
+    </label>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--ghost" data-close>Cancel</button>
+      <button type="submit" class="btn btn--gold" id="proxy-approve"><span class="btn__label">Approve &amp; add proxy</span></button>
+    </div>
+  </form>
+
+  <!-- Progress -->
+  <div class="dialog__body" data-view="progress" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <h2 class="dialog__title">Adding your proxy…</h2>
+    <ol class="progress" id="progress-list">
+      <li data-step="unlock">Unlocking your wallet</li>
+      <li data-step="send">Sending to Bittensor</li>
+      <li data-step="block">Waiting for the next block</li>
+    </ol>
+    <p class="dialog__text dialog__text--small" id="progress-note" aria-live="polite">Keep this page open. This usually takes about 12 seconds.</p>
+  </div>
+
+  <!-- Done -->
+  <div class="dialog__body" data-view="done" hidden>
+    <div class="success-mark success-mark--gold" aria-hidden="true">
+      <svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M15 27l7 7 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <h2 class="dialog__title">Proxy added</h2>
+    <p class="dialog__text" id="done-text"></p>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--primary btn--block" data-close>Done</button>
+    </div>
+  </div>
+
+  <!-- Needs funds -->
+  <div class="dialog__body" data-view="fund" hidden>
+    <div class="dialog__icon dialog__icon--gold" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v9M8.5 12h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </div>
+    <h2 class="dialog__title">Add some TAO first</h2>
+    <p class="dialog__text" id="fund-text"></p>
+    <div class="secret-block">
+      <span class="field__label">Send TAO to</span>
+      <div class="copy-row">
+        <code class="copy-row__value" id="fund-address"></code>
+        <button type="button" class="btn btn--small" id="copy-fund-address">Copy</button>
+      </div>
+    </div>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--ghost" data-close>Close</button>
+      <button type="button" class="btn btn--gold" id="fund-recheck"><span class="btn__label">I sent it, check again</span></button>
+    </div>
+  </div>
+
+  <!-- Error -->
+  <div class="dialog__body" data-view="error" hidden>
+    <div class="dialog__icon dialog__icon--danger" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v5.5M12 16.2v.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </div>
+    <h2 class="dialog__title">The proxy was not added</h2>
+    <p class="dialog__text" id="error-text"></p>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--ghost" data-close>Close</button>
+      <button type="button" class="btn btn--gold" id="error-retry"><span class="btn__label">Try again</span></button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>
+
+<script src="vendor/polkadot/bundle-polkadot-util.js" defer></script>
+<script src="vendor/polkadot/bundle-polkadot-util-crypto.js" defer></script>
+<script src="vendor/polkadot/bundle-polkadot-keyring.js" defer></script>
+<script src="vendor/polkadot/bundle-polkadot-types.js" defer></script>
+<script src="vendor/polkadot/api-globals-shim.js" defer></script>
+<script src="vendor/polkadot/bundle-polkadot-api.js" defer></script>
+<script src="assets/js/config.js" defer></script>
+<script src="assets/js/background.js" defer></script>
+<script src="assets/js/app.js" defer></script>
+</body>
+</html>
