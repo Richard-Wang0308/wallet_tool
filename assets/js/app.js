@@ -2,11 +2,15 @@
 //
 // Security model
 // - Keys are generated in this browser (polkadot.js, sr25519, 12-word BIP39
-//   phrase: the same derivation btcli and Substrate wallets use).
+//   phrase: the same derivation btcli and Substrate wallets use), or rebuilt
+//   here from a recovery phrase the owner types in (Import wallet).
 // - Only the password-encrypted key file (scrypt + xsalsa20-poly1305, the
 //   polkadot.js JSON format) is stored, in this browser's localStorage.
-// - The recovery phrase is shown once, masked, with a Copy button. It is
-//   never stored and never sent anywhere.
+// - A recovery phrase is shown once (masked, Copy button) or typed once for
+//   an import. It is never stored and never sent anywhere.
+// - Wallets in a browser extension (Talisman, SubWallet, Polkadot.js…) stay
+//   there: the extension asks its owner to approve, and this page only gets
+//   the signature.
 // - The page talks only to the Bittensor RPC nodes and the price API listed
 //   in config.js (enforced by the Content-Security-Policy in index.html).
 (() => {
@@ -30,7 +34,7 @@
 
   const { ApiPromise, WsProvider } = window.polkadotApi;
   const { Keyring } = window.polkadotKeyring;
-  const { cryptoWaitReady, mnemonicGenerate, checkAddress, decodeAddress, blake2AsU8a } = window.polkadotUtilCrypto;
+  const { cryptoWaitReady, mnemonicGenerate, mnemonicValidate, checkAddress, decodeAddress, encodeAddress, blake2AsU8a } = window.polkadotUtilCrypto;
   const { u8aEq } = window.polkadotUtil;
 
   const STORE_KEY = 'taoGateway.wallets.v1';
@@ -109,36 +113,144 @@
       return false;
     }
   }
-  const findWallet = (address) => loadWallets().find((w) => sameAccount(w.address, address));
   const newKeyring = () => new Keyring({ type: 'sr25519', ss58Format: CFG.ss58Format });
 
-  async function createWallet(name, password) {
-    await cryptoWaitReady();
-    const mnemonic = mnemonicGenerate(12);
-    const pair = newKeyring().addFromMnemonic(mnemonic, { name }, 'sr25519');
-    const json = pair.toJson(password);
+  // Encrypts the key with the password and saves it, after checking that the
+  // stored file opens with this password and gives the same address.
+  function storeWallet(pair, name, password, how) {
+    const list = loadWallets();
+    if (list.some((w) => w.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error(`You already have a wallet named “${name}” in this browser.`);
+    }
+    const same = list.find((w) => sameAccount(w.address, pair.address));
+    if (same) throw new Error(`This wallet is already in this browser, named “${same.name}”.`);
 
-    // The stored file must open with this password and give the same address.
+    const json = pair.toJson(password);
     const check = newKeyring().addFromJson(json);
     check.unlock(password);
     if (check.address !== pair.address) throw new Error('Wallet self-check failed');
     check.lock();
 
-    const list = loadWallets();
-    if (list.some((w) => w.name.toLowerCase() === name.toLowerCase())) {
-      throw new Error(`You already have a wallet named “${name}” in this browser.`);
-    }
-    list.push({ name, address: pair.address, json, createdAt: new Date().toISOString() });
+    list.push({ name, address: pair.address, json, createdAt: new Date().toISOString(), how });
     saveWallets(list);
+  }
+
+  async function createWallet(name, password) {
+    await cryptoWaitReady();
+    const mnemonic = mnemonicGenerate(12);
+    const pair = newKeyring().addFromMnemonic(mnemonic, { name }, 'sr25519');
+    storeWallet(pair, name, password, 'created');
     return { mnemonic, address: pair.address };
   }
+
+  // ---------- Import with a recovery phrase ----------
+  const PHRASE_LENGTHS = [12, 15, 18, 21, 24];
+  const normalizePhrase = (raw) => String(raw || '').trim().toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+
+  // Call after cryptoWaitReady(). Gives { n, phrase, address } or { n, error }.
+  function checkPhrase(raw) {
+    const phrase = normalizePhrase(raw);
+    const n = phrase ? phrase.split(' ').length : 0;
+    if (!n) return { n, error: 'Enter the recovery phrase.' };
+    if (!PHRASE_LENGTHS.includes(n)) return { n, error: `A recovery phrase has 12 or 24 words. This one has ${n}.` };
+    if (!mnemonicValidate(phrase)) return { n, error: 'These words are not a valid recovery phrase. Check each word and their order.' };
+    const address = newKeyring().addFromMnemonic(phrase, {}, 'sr25519').address;
+    return { n, phrase, address };
+  }
+
+  async function importWallet(name, raw, password) {
+    await cryptoWaitReady();
+    const c = checkPhrase(raw);
+    if (c.error) throw new Error(c.error);
+    const pair = newKeyring().addFromMnemonic(c.phrase, { name }, 'sr25519');
+    storeWallet(pair, name, password, 'imported');
+    return pair.address;
+  }
+
+  // ---------- Wallet extensions (Talisman, SubWallet, Polkadot.js, Nova…) ----------
+  // The extension keeps the key and asks its owner to approve each request;
+  // this page only receives the signature.
+  const EXT_STORE_KEY = 'taoGateway.extensions.v1';
+  const EXT_NAMES = {
+    'polkadot-js': 'Polkadot.js', talisman: 'Talisman', 'subwallet-js': 'SubWallet',
+    nova: 'Nova Wallet', enkrypt: 'Enkrypt', 'fearless-wallet': 'Fearless'
+  };
+  const extLabel = (key) => EXT_NAMES[key] || key;
+  const extAccounts = new Map(); // address (format 42) -> { kind: 'ext', name, address, source, signer }
+
+  function rememberedExtensions() {
+    try {
+      const v = JSON.parse(localStorage.getItem(EXT_STORE_KEY) || '[]');
+      return Array.isArray(v) ? v.filter((k) => typeof k === 'string') : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // Extensions add themselves to window.injectedWeb3 shortly after the page loads.
+  async function injectedExtensions(waitMs) {
+    const until = Date.now() + waitMs;
+    for (;;) {
+      const inj = window.injectedWeb3 || {};
+      const keys = Object.keys(inj).filter((k) => inj[k] && typeof inj[k].enable === 'function');
+      if (keys.length || Date.now() > until) return { inj, keys };
+      await sleep(150);
+    }
+  }
+
+  // quiet: reconnect on page load, only to extensions this visitor allowed before.
+  async function connectExtensions(quiet) {
+    const { inj, keys } = await injectedExtensions(quiet ? 2500 : 1200);
+    const wanted = quiet ? keys.filter((k) => rememberedExtensions().includes(k)) : keys;
+    if (!wanted.length) {
+      if (quiet) return null;
+      throw Object.assign(new Error('NO_EXTENSION'), { code: 'no-extension' });
+    }
+    const settled = await Promise.allSettled(wanted.map(async (key) => {
+      const ext = await inj[key].enable(CFG.appName);
+      const accounts = await ext.accounts.get();
+      return { key, ext, accounts };
+    }));
+    const genesis = api && apiReadyOnce ? api.genesisHash.toHex() : null;
+    const allowed = [];
+    extAccounts.clear();
+    for (const r of settled) {
+      if (r.status !== 'fulfilled' || !r.value.ext || !r.value.ext.signer) continue;
+      const { key, ext, accounts } = r.value;
+      allowed.push(key);
+      for (const a of accounts || []) {
+        if (!a || !a.address || a.type === 'ethereum') continue;
+        if (a.genesisHash && genesis && a.genesisHash !== genesis) continue; // locked to another chain
+        let address;
+        try { address = encodeAddress(decodeAddress(a.address), CFG.ss58Format); } catch (_) { continue; }
+        if (extAccounts.has(address)) continue;
+        const name = String(a.name || '').trim().slice(0, 40) || shortAddr(address);
+        extAccounts.set(address, { kind: 'ext', name, address, source: key, signer: ext.signer });
+      }
+    }
+    if (!quiet) {
+      try { localStorage.setItem(EXT_STORE_KEY, JSON.stringify(allowed)); } catch (_) { /* storage blocked */ }
+      if (!allowed.length) throw Object.assign(new Error('EXT_REFUSED'), { code: 'ext-refused' });
+    }
+    return { extensions: allowed, count: extAccounts.size };
+  }
+
+  // Wallets this page can approve with: saved here, then extension wallets.
+  function allAccounts() {
+    const list = loadWallets().map((w) => ({ ...w, kind: 'local' }));
+    for (const a of extAccounts.values()) {
+      if (!list.some((w) => sameAccount(w.address, a.address))) list.push(a);
+    }
+    return list;
+  }
+  const findAccount = (address) => allAccounts().find((w) => sameAccount(w.address, address));
 
   // ---------- Small UI helpers ----------
   const toastEl = $('toast');
   const hasPopover = typeof toastEl.showPopover === 'function';
   if (!hasPopover) toastEl.hidden = true;
   let toastTimer = 0;
-  function toast(message, isError = false) {
+  function toast(message, isError = false, ms = isError ? 6500 : 2800) {
     toastEl.textContent = message;
     toastEl.classList.toggle('is-error', isError);
     if (hasPopover) {
@@ -150,7 +262,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       if (hasPopover) { if (toastEl.matches(':popover-open')) toastEl.hidePopover(); } else toastEl.hidden = true;
-    }, 2800);
+    }, ms);
   }
 
   async function copyText(text) {
@@ -378,7 +490,7 @@
 
   // ---------- My wallets ----------
   function renderWallets() {
-    const list = loadWallets();
+    const list = allAccounts();
     const ul = $('wallet-list');
     ul.textContent = '';
     $('wallets-empty').hidden = list.length > 0;
@@ -405,6 +517,12 @@
       const nm = document.createElement('span');
       nm.className = 'wallet__name';
       nm.textContent = w.name;
+      if (w.kind === 'ext') {
+        const src = document.createElement('span');
+        src.className = 'wallet__src';
+        src.textContent = `in ${extLabel(w.source)}`;
+        nm.appendChild(src);
+      }
       const ad = document.createElement('span');
       ad.className = 'wallet__addr';
       ad.textContent = w.address;
@@ -443,13 +561,14 @@
       li.append(av, main, bal, actions);
       ul.appendChild(li);
     }
+    $('btn-connect-ext').textContent = extAccounts.size ? 'Refresh extension wallets' : 'Connect wallet extension';
     updateBalancesUI();
     refreshBalances();
   }
 
   let balancesBusy = false;
   async function refreshBalances() {
-    const list = loadWallets();
+    const list = allAccounts();
     if (!list.length || !api || !apiReadyOnce || !api.isConnected || balancesBusy) return;
     balancesBusy = true;
     try {
@@ -625,18 +744,24 @@
 
   function updateRealHint() {
     const hint = $('real-address-hint');
+    const help = $('real-address-help');
     const p = parseAddress($('real-address').value);
     hint.className = 'field__hint';
+    help.hidden = true;
     if (p.error) { hint.textContent = ''; return; }
-    const w = findWallet(p.address);
+    const w = findAccount(p.address);
     if (!w) {
       hint.classList.add('is-warn');
-      hint.textContent = 'This wallet was not created in this browser, so it cannot approve a proxy here.';
+      hint.textContent = extAccounts.size
+        ? 'This wallet is not in this browser or in your connected extension yet.'
+        : 'This wallet is not in this browser yet.';
+      help.hidden = false;
       return;
     }
     const b = balances.get(w.address);
     hint.classList.add('is-ok');
-    hint.textContent = `✓ ${w.name}` + (b ? ` · ${fmtTao(b.free)} TAO available` : '');
+    hint.textContent = `✓ ${w.name}` + (w.kind === 'ext' ? ` · in ${extLabel(w.source)}` : '') +
+      (b ? ` · ${fmtTao(b.free)} TAO available` : '');
   }
   $('real-address').addEventListener('input', () => { setFieldError('real-address', ''); $('proxy-form-note').textContent = ''; updateRealHint(); });
   $('proxy-address').addEventListener('input', () => { setFieldError('proxy-address', ''); $('proxy-form-note').textContent = ''; });
@@ -693,9 +818,14 @@
     $('proxy-password-error').textContent = '';
     $('proxy-password').classList.remove('is-invalid');
     resetEyes($('dlg-proxy'));
+    const isExt = ctx.wallet.kind === 'ext';
+    $('proxy-password-field').hidden = isExt;
+    $('proxy-ext-note').hidden = !isExt;
+    if (isExt) $('rv-source').textContent = extLabel(ctx.wallet.source);
+    $('proxy-approve').querySelector('.btn__label').textContent = isExt ? 'Approve in extension' : 'Approve & add proxy';
     showProxyView('confirm');
     openDialog('dlg-proxy');
-    $('proxy-password').focus();
+    (isExt ? $('proxy-approve') : $('proxy-password')).focus();
   }
 
   function showFund(ctx) {
@@ -716,7 +846,7 @@
       proxyCtx = ctx;
       if (ctx.already) {
         if ($('dlg-proxy').open) $('dlg-proxy').close();
-        setFormNote(`This proxy already has Any permission on ${wallet.name}. Nothing to do.`, true);
+        setFormNote(`This wallet is already a proxy for ${wallet.name}. Nothing to do.`, true);
         return;
       }
       if (ctx.count >= ctx.max) {
@@ -752,9 +882,10 @@
       setFieldError('proxy-address', 'A wallet cannot be its own proxy. Enter a different address.');
       return;
     }
-    const wallet = findWallet(real.address);
+    const wallet = findAccount(real.address);
     if (!wallet) {
-      setFieldError('real-address', 'This wallet was not created in this browser. Only wallets created here can approve a proxy.');
+      updateRealHint();
+      setFieldError('real-address', 'First bring this wallet here with one of the two buttons below.');
       return;
     }
     startProxyFlow(wallet, del.address, $('proxy-submit'));
@@ -780,39 +911,52 @@
     e.preventDefault();
     const ctx = proxyCtx;
     if (!ctx || proxyBusy) return;
-    const password = $('proxy-password').value;
-    if (!password) {
-      $('proxy-password-error').textContent = 'Enter the password of this wallet.';
-      $('proxy-password').classList.add('is-invalid');
-      return;
-    }
-    const btn = $('proxy-approve');
-    setLoading(btn, true, 'Unlocking…');
-    await nextPaint();
-    let pair;
-    try {
-      pair = newKeyring().addFromJson(ctx.wallet.json);
-      pair.unlock(password);
-    } catch (_) {
+    const isExt = ctx.wallet.kind === 'ext';
+    let pair = null;
+    if (!isExt) {
+      const password = $('proxy-password').value;
+      if (!password) {
+        $('proxy-password-error').textContent = 'Enter the password of this wallet.';
+        $('proxy-password').classList.add('is-invalid');
+        return;
+      }
+      const btn = $('proxy-approve');
+      setLoading(btn, true, 'Unlocking…');
+      await nextPaint();
+      try {
+        pair = newKeyring().addFromJson(ctx.wallet.json);
+        pair.unlock(password);
+      } catch (_) {
+        setLoading(btn, false);
+        $('proxy-password-error').textContent = 'Wrong password. Try again.';
+        $('proxy-password').classList.add('is-invalid');
+        $('proxy-password').select();
+        return;
+      }
+      $('proxy-password').value = '';
       setLoading(btn, false);
-      $('proxy-password-error').textContent = 'Wrong password. Try again.';
-      $('proxy-password').classList.add('is-invalid');
-      $('proxy-password').select();
-      return;
     }
-    $('proxy-password').value = '';
-    setLoading(btn, false);
 
     proxyBusy = true;
     ['unlock', 'send', 'block'].forEach((s) => setProgress(s, ''));
-    setProgress('unlock', 'done');
-    setProgress('send', 'active');
-    $('progress-note').textContent = 'Keep this page open. This usually takes about 12 seconds.';
+    if (isExt) {
+      const ext = extLabel(ctx.wallet.source);
+      $('progress-unlock').textContent = `Approving in ${ext}`;
+      setProgress('unlock', 'active');
+      $('progress-note').textContent = `Approve the request in ${ext}. This page continues by itself.`;
+    } else {
+      $('progress-unlock').textContent = 'Unlocking your wallet';
+      setProgress('unlock', 'done');
+      setProgress('send', 'active');
+      $('progress-note').textContent = 'Keep this page open. This usually takes about 12 seconds.';
+    }
     showProxyView('progress');
     try {
-      const blockNumber = await sendAddProxy(pair, ctx);
+      const blockNumber = isExt
+        ? await sendAddProxy(ctx.wallet.address, { signer: ctx.wallet.signer }, ctx)
+        : await sendAddProxy(pair, {}, ctx);
       $('done-text').textContent =
-        `${shortAddr(ctx.delegate)} can now act for ${ctx.wallet.name} with Any permission. ` +
+        `${shortAddr(ctx.delegate)} can now act for ${ctx.wallet.name}. ` +
         `Confirmed in block #${blockNumber.toLocaleString('en-US')}. ` +
         `The ${fmtTaoUp(ctx.deposit, 4)} TAO deposit stays locked while the proxy exists and is returned when it is removed.`;
       showProxyView('done');
@@ -823,7 +967,7 @@
       showProxyView('error');
     } finally {
       proxyBusy = false;
-      try { pair.lock(); } catch (_) { /* already locked */ }
+      if (pair) try { pair.lock(); } catch (_) { /* already locked */ }
     }
   });
 
@@ -850,13 +994,13 @@
     return e;
   }
 
-  function sendAddProxy(pair, ctx) {
+  // account: an unlocked key pair, or an address plus { signer } from an extension.
+  function sendAddProxy(account, options, ctx) {
     return new Promise((resolve, reject) => {
       let settled = false;
       let unsub = null;
-      const slow = setTimeout(() => {
-        $('progress-note').textContent = 'The network is slower than usual. Still waiting, keep this page open…';
-      }, 40000);
+      let slow = 0;
+      let signed = false;
       const finish = (fn, value) => {
         if (settled) return;
         settled = true;
@@ -865,8 +1009,18 @@
         fn(value);
       };
       const tx = api.tx.proxy.addProxy(ctx.delegate, CFG.proxyType, CFG.proxyDelay);
-      tx.signAndSend(pair, (result) => {
+      tx.signAndSend(account, options, (result) => {
         const { status, events, dispatchError } = result;
+        if (!signed) {
+          // Signed and handed to the network: start the clock only now, so time
+          // spent reading the extension's approval window does not count.
+          signed = true;
+          setProgress('unlock', 'done');
+          $('progress-note').textContent = 'Keep this page open. This usually takes about 12 seconds.';
+          slow = setTimeout(() => {
+            $('progress-note').textContent = 'The network is slower than usual. Still waiting, keep this page open…';
+          }, 40000);
+        }
         if (status.isReady || status.isBroadcast) {
           setProgress('send', 'done');
           setProgress('block', 'active');
@@ -913,6 +1067,9 @@
   function friendlyError(err) {
     if (err && err.code && FRIENDLY[err.code]) return FRIENDLY[err.code];
     const msg = String((err && err.message) || err || '');
+    if (/cancel|reject|denied|declined/i.test(msg)) {
+      return 'The request was cancelled in your wallet extension. Nothing was changed.';
+    }
     if (/Inability to pay some fees|balance too low/i.test(msg)) return NOT_ENOUGH;
     if (/Priority is too low|1014|AlreadyImported|already in the pool/i.test(msg)) {
       return 'A request from this wallet is already waiting in the network. Wait a few seconds and try again.';
@@ -922,10 +1079,149 @@
     return `Something went wrong (${msg || 'unknown error'}). Nothing was changed.`;
   }
 
+  // ---------- Import dialog ----------
+  let importExpect = null; // the address typed in the Add proxy form, when the import starts there
+
+  function openImport(expectAddress) {
+    if (!storageWorks()) {
+      toast('This browser blocks site storage (private mode?), so a wallet cannot be saved here.', true);
+      return;
+    }
+    importExpect = expectAddress || null;
+    ['import-name', 'import-phrase', 'import-pw-1', 'import-pw-2'].forEach((id) => {
+      $(id).value = '';
+      $(id).classList.remove('is-invalid');
+    });
+    ['import-name-error', 'import-phrase-error', 'import-pw-error'].forEach((id) => { $(id).textContent = ''; });
+    $('import-phrase-hint').textContent = '';
+    $('import-phrase-hint').className = 'field__hint';
+    resetEyes($('dlg-import'));
+    openDialog('dlg-import');
+    $('import-name').focus();
+  }
+
+  let phraseTimer = 0;
+  async function updatePhraseHint() {
+    const hint = $('import-phrase-hint');
+    const raw = $('import-phrase').value;
+    hint.className = 'field__hint';
+    if (!normalizePhrase(raw)) { hint.textContent = ''; return; }
+    await cryptoWaitReady();
+    if (raw !== $('import-phrase').value) return; // typed on meanwhile
+    const c = checkPhrase(raw);
+    if (c.error) {
+      if (PHRASE_LENGTHS.includes(c.n)) {
+        hint.classList.add('is-warn');
+        hint.textContent = c.error;
+      } else {
+        hint.textContent = `${c.n} word${c.n === 1 ? '' : 's'}`;
+      }
+      return;
+    }
+    if (importExpect && !sameAccount(importExpect, c.address)) {
+      hint.classList.add('is-warn');
+      hint.textContent = `This phrase opens ${shortAddr(c.address)}, not the wallet you typed (${shortAddr(importExpect)}).`;
+      return;
+    }
+    hint.classList.add('is-ok');
+    hint.textContent = `✓ Opens wallet ${shortAddr(c.address)}`;
+  }
+  $('import-phrase').addEventListener('input', () => {
+    setFieldError('import-phrase', '');
+    clearTimeout(phraseTimer);
+    phraseTimer = setTimeout(updatePhraseHint, 250);
+  });
+  $('import-name').addEventListener('input', () => setFieldError('import-name', ''));
+  ['import-pw-1', 'import-pw-2'].forEach((id) => $(id).addEventListener('input', () => {
+    $('import-pw-error').textContent = '';
+    $(id).classList.remove('is-invalid');
+  }));
+
+  $('import-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await cryptoWaitReady();
+    const name = $('import-name').value.trim();
+    const nameErr = validateName(name);
+    const c = checkPhrase($('import-phrase').value);
+    const p1 = $('import-pw-1').value;
+    const p2 = $('import-pw-2').value;
+    const pwErr = p1.length < 8 ? 'Use at least 8 characters.' : (p1 !== p2 ? 'The two passwords do not match.' : '');
+    setFieldError('import-name', nameErr);
+    setFieldError('import-phrase', c.error || '');
+    $('import-pw-error').textContent = pwErr;
+    $('import-pw-1').classList.toggle('is-invalid', p1.length < 8);
+    $('import-pw-2').classList.toggle('is-invalid', p1.length >= 8 && p1 !== p2);
+    if (nameErr) { $('import-name').focus(); return; }
+    if (c.error) { $('import-phrase').focus(); return; }
+    if (pwErr) { $(p1.length < 8 ? 'import-pw-1' : 'import-pw-2').focus(); return; }
+
+    const btn = $('import-submit');
+    setLoading(btn, true, 'Importing…');
+    await nextPaint();
+    try {
+      const address = await importWallet(name, $('import-phrase').value, p1);
+      const expected = importExpect;
+      $('dlg-import').close();
+      const typed = parseAddress($('real-address').value);
+      if (typed.error || sameAccount(typed.address, address)) $('real-address').value = address;
+      renderWallets();
+      if (expected && !sameAccount(expected, address)) {
+        toast(`Imported “${name}”, but it is a different wallet from the one you typed.`, true);
+      } else {
+        toast(`Wallet “${name}” imported`);
+      }
+      $(expected ? 'proxy' : 'wallets').scrollIntoView({ behavior: 'smooth', block: expected ? 'center' : 'start' });
+    } catch (err) {
+      $('import-pw-error').textContent = err && err.message ? err.message : 'Could not import the wallet.';
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+  $('dlg-import').addEventListener('close', () => {
+    clearTimeout(phraseTimer);
+    ['import-phrase', 'import-pw-1', 'import-pw-2'].forEach((id) => { $(id).value = ''; });
+    $('import-phrase-hint').textContent = '';
+  });
+
+  // ---------- Buttons: import / connect extension ----------
+  document.querySelectorAll('[data-action="import"]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      const typed = el.closest('#proxy') ? parseAddress($('real-address').value) : {};
+      openImport(typed.address);
+    });
+  });
+
+  async function onConnectExtension(btn) {
+    setLoading(btn, true);
+    try {
+      const r = await connectExtensions(false);
+      renderWallets();
+      const names = r.extensions.map(extLabel).join(', ');
+      if (r.count) {
+        toast(`${names}: ${r.count} wallet${r.count === 1 ? '' : 's'} connected`);
+      } else {
+        toast(`${names} is connected but shares no Bittensor wallets with this site. Open the extension and allow its accounts for this site.`, true);
+      }
+    } catch (err) {
+      toast(err && err.code === 'no-extension'
+        ? 'No wallet extension found in this browser. Install Talisman, SubWallet or Polkadot.js, then reload this page.'
+        : 'The extension did not allow this site. Open the extension, allow TAO Gateway, then try again.', true);
+    } finally {
+      setLoading(btn, false);
+    }
+  }
+  document.querySelectorAll('[data-action="connect-ext"]').forEach((el) => {
+    el.addEventListener('click', () => onConnectExtension(el));
+  });
+
   // ---------- Start ----------
   window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) renderWallets(); });
   cryptoWaitReady().catch((e) => console.warn('crypto', e));
   renderWallets();
+  if (rememberedExtensions().length) {
+    connectExtensions(true).then((r) => { if (r) renderWallets(); }).catch(() => { /* stays disconnected */ });
+  }
   connectChain();
   refreshPrice();
   setInterval(refreshPrice, 60000);

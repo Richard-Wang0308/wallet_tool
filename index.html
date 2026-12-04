@@ -160,6 +160,7 @@
       <ul class="card__points">
         <li>Standard Bittensor wallet, works with btcli and other wallet apps</li>
         <li>Stored only in this browser, encrypted with your password</li>
+        <li>Already have a wallet? <a href="#wallets" data-action="import">Import it</a> instead</li>
       </ul>
     </article>
 
@@ -178,10 +179,17 @@
       <form id="proxy-form" class="form" novalidate autocomplete="off">
         <label class="field">
           <span class="field__label">Wallet address <span class="field__aside">your wallet</span></span>
-          <input id="real-address" class="input input--mono" type="text" list="my-wallet-options" placeholder="5… (a wallet created here)" spellcheck="false" autocapitalize="off" required>
+          <input id="real-address" class="input input--mono" type="text" list="my-wallet-options" placeholder="5… (any wallet you own)" spellcheck="false" autocapitalize="off" required>
           <span class="field__hint" id="real-address-hint"></span>
           <span class="field__error" id="real-address-error" role="alert"></span>
         </label>
+        <div class="field__help" id="real-address-help" hidden>
+          <p>Only the wallet's own key can approve a proxy. Bring it here in one of two ways:</p>
+          <div class="field__help-actions">
+            <button type="button" class="btn btn--small" data-action="connect-ext">Use wallet extension</button>
+            <button type="button" class="btn btn--small" data-action="import">Import with recovery phrase</button>
+          </div>
+        </div>
         <datalist id="my-wallet-options"></datalist>
         <label class="field">
           <span class="field__label">Proxy wallet address <span class="field__aside">the wallet you trust</span></span>
@@ -199,8 +207,14 @@
 
   <section class="wallets" id="wallets" aria-labelledby="wallets-title">
     <div class="section-head">
-      <h2 id="wallets-title" class="section-title">My wallets</h2>
-      <p class="section-sub">Stored encrypted in this browser only. Balances update every block.</p>
+      <div>
+        <h2 id="wallets-title" class="section-title">My wallets</h2>
+        <p class="section-sub">Saved encrypted in this browser, or kept in your wallet extension. Balances update every block.</p>
+      </div>
+      <div class="section-head__actions">
+        <button type="button" class="btn btn--small" data-action="import">Import wallet</button>
+        <button type="button" class="btn btn--small" data-action="connect-ext" id="btn-connect-ext">Connect wallet extension</button>
+      </div>
     </div>
     <div class="wallets__total" id="wallets-total" hidden>
       <span class="wallets__total-label">Total balance</span>
@@ -210,14 +224,14 @@
     <ul class="wallet-list" id="wallet-list"></ul>
     <div class="empty" id="wallets-empty">
       <span class="empty__coin" aria-hidden="true">τ</span>
-      <p>No wallets yet. <a href="#create">Create your first one</a> and it will show up here.</p>
+      <p>No wallets yet. <a href="#create">Create your first one</a>, or bring one you already have with <b>Import wallet</b> or <b>Connect wallet extension</b>.</p>
     </div>
   </section>
 </main>
 
 <footer class="footer">
   <div class="footer__brand"><span class="brand__coin brand__coin--sm" aria-hidden="true">τ</span> TAO Gateway</div>
-  <p>Your keys are created and encrypted in this browser and are never sent anywhere. Keep your recovery phrase offline: it is the only way to restore your wallet if this browser's data is lost.</p>
+  <p>Your keys are created or imported and encrypted in this browser and are never sent anywhere. Wallets in your extension stay in your extension. Keep your recovery phrase offline: it is the only way to restore your wallet if this browser's data is lost.</p>
   <p class="footer__risk">TAO is a crypto asset and its price moves. Rewards are not guaranteed. Only add a proxy you trust.</p>
 </footer>
 
@@ -290,6 +304,48 @@
   </div>
 </dialog>
 
+<!-- Import an existing wallet -->
+<dialog class="dialog" id="dlg-import" aria-labelledby="dlg-import-title">
+  <form class="dialog__body" id="import-form" novalidate autocomplete="off">
+    <div class="dialog__icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28"><circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </div>
+    <h2 class="dialog__title" id="dlg-import-title">Import a wallet</h2>
+    <p class="dialog__text">Bring a wallet you already have (from btcli or any Substrate wallet app) with its recovery phrase. It is then saved in this browser, encrypted with a password, like a wallet created here.</p>
+    <label class="field">
+      <span class="field__label">Wallet name</span>
+      <input id="import-name" class="input" type="text" maxlength="32" placeholder="e.g. my-coldkey" spellcheck="false" autocapitalize="off">
+      <span class="field__error" id="import-name-error" role="alert"></span>
+    </label>
+    <label class="field">
+      <span class="field__label">Recovery phrase <span class="field__aside">12 or 24 words</span></span>
+      <textarea id="import-phrase" class="input input--area" rows="3" placeholder="word1 word2 word3 …" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-gramm="false" data-1p-ignore data-lpignore="true"></textarea>
+      <span class="field__hint" id="import-phrase-hint"></span>
+      <span class="field__error" id="import-phrase-error" role="alert"></span>
+    </label>
+    <p class="notice notice--danger">Type your recovery phrase only on a page you trust. Here it is used once, inside this browser, to rebuild the key. It is never saved or sent anywhere.</p>
+    <label class="field">
+      <span class="field__label">New password <span class="field__aside">for this browser</span></span>
+      <span class="input-wrap">
+        <input id="import-pw-1" class="input" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+        <button type="button" class="input-eye" data-eye="import-pw-1" aria-label="Show password"></button>
+      </span>
+    </label>
+    <label class="field">
+      <span class="field__label">Confirm password</span>
+      <span class="input-wrap">
+        <input id="import-pw-2" class="input" type="password" autocomplete="new-password" placeholder="Type it again">
+        <button type="button" class="input-eye" data-eye="import-pw-2" aria-label="Show password"></button>
+      </span>
+      <span class="field__error" id="import-pw-error" role="alert"></span>
+    </label>
+    <div class="dialog__actions">
+      <button type="button" class="btn btn--ghost" data-close>Cancel</button>
+      <button type="submit" class="btn btn--primary" id="import-submit"><span class="btn__label">Import wallet</span></button>
+    </div>
+  </form>
+</dialog>
+
 <!-- Step 3b: proxy approval -->
 <dialog class="dialog dialog--wide" id="dlg-proxy" aria-labelledby="dlg-proxy-title">
   <!-- Review + password -->
@@ -301,13 +357,12 @@
     <dl class="review">
       <div><dt>Your wallet</dt><dd><b id="rv-name"></b><code id="rv-real"></code></dd></div>
       <div><dt>Proxy wallet</dt><dd><code id="rv-proxy"></code></dd></div>
-      <div><dt>Permission</dt><dd><span class="tag tag--gold"><span class="tag__dot"></span>Any (full access)</span></dd></div>
       <div><dt>Deposit (refundable)</dt><dd id="rv-deposit"></dd></div>
       <div><dt>Network fee</dt><dd id="rv-fee"></dd></div>
       <div><dt>Wallet balance</dt><dd id="rv-balance"></dd></div>
     </dl>
-    <p class="notice notice--gold"><b>Any</b> means the proxy wallet can do everything your wallet can, including moving all of its TAO and stake. Continue only if you trust the owner of the proxy wallet.</p>
-    <label class="field">
+    <p class="notice notice--mint" id="proxy-ext-note" hidden>Your wallet extension (<b id="rv-source"></b>) will open and ask you to approve. Check that it shows <b>Proxy · addProxy</b> for this wallet, then approve there.</p>
+    <label class="field" id="proxy-password-field">
       <span class="field__label">Wallet password</span>
       <span class="input-wrap">
         <input id="proxy-password" class="input" type="password" autocomplete="current-password" placeholder="The password of this wallet" required>
@@ -326,7 +381,7 @@
     <div class="spinner" aria-hidden="true"></div>
     <h2 class="dialog__title">Adding your proxy…</h2>
     <ol class="progress" id="progress-list">
-      <li data-step="unlock">Unlocking your wallet</li>
+      <li data-step="unlock" id="progress-unlock">Unlocking your wallet</li>
       <li data-step="send">Sending to Bittensor</li>
       <li data-step="block">Waiting for the next block</li>
     </ol>

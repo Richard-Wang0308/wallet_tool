@@ -155,6 +155,7 @@ section { margin-top: 96px; }
 .section-title { font-size: clamp(1.8rem, 3.2vw, 2.6rem); font-weight: 600; line-height: 1.1; }
 .section-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .section-sub { color: var(--muted); font-size: 0.95rem; }
+.section-head__actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* ---------- Hero ---------- */
 .hero {
@@ -386,6 +387,13 @@ input::-ms-reveal, input::-ms-clear { display: none; }
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3l18 18M10.6 5.1A10.6 10.6 0 0112 5c6.4 0 10 7 10 7a17.6 17.6 0 01-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 004.2 4.2'/%3E%3C/svg%3E");
 }
 .input-eye:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.input--area { height: auto; min-height: 96px; padding: 14px 16px; resize: vertical; line-height: 1.55; font-family: var(--font-mono); font-size: 0.95rem; }
+.field__help {
+  display: grid; gap: 10px; margin-top: -6px; padding: 12px 14px; border-radius: 14px;
+  font-size: 0.84rem; color: var(--text-2); background: rgba(255, 203, 92, 0.05); border: 1px solid rgba(255, 203, 92, 0.22);
+}
+.field__help p { margin: 0; }
+.field__help-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .form__note { font-size: 0.86rem; color: var(--danger); text-align: center; }
 .form__note:empty { display: none; }
 .form__note.is-info { color: var(--mint); }
@@ -462,6 +470,10 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 .wallet__avatar { width: 44px; height: 44px; border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
 .wallet__main { min-width: 0; display: grid; gap: 2px; }
 .wallet__name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wallet__src {
+  margin-left: 8px; padding: 2px 8px; border-radius: 999px; vertical-align: 2px;
+  font-size: 0.7rem; font-weight: 500; color: var(--muted); border: 1px solid var(--line-2);
+}
 .wallet__addr { font-family: var(--font-mono); font-size: 0.82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wallet__bal { text-align: right; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
 .wallet__tao { font-family: var(--font-display); font-weight: 600; font-size: 1.1rem; }
@@ -556,6 +568,8 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 .review dd code { font-size: 0.8rem; color: var(--text-2); word-break: break-all; }
 .notice { padding: 14px 16px; border-radius: 14px; font-size: 0.89rem; line-height: 1.5; }
 .notice--gold { color: var(--gold-2); background: rgba(255, 203, 92, 0.07); border: 1px solid rgba(255, 203, 92, 0.3); }
+.notice--mint { color: var(--mint); background: rgba(52, 245, 165, 0.06); border: 1px solid rgba(52, 245, 165, 0.28); }
+.notice--danger { color: #ffb9c4; background: rgba(255, 107, 129, 0.05); border: 1px solid rgba(255, 107, 129, 0.28); font-size: 0.84rem; }
 
 .success-mark { color: var(--mint); justify-self: start; filter: drop-shadow(0 0 18px rgba(52, 245, 165, 0.55)); }
 .success-mark--gold { color: var(--gold); filter: drop-shadow(0 0 18px rgba(255, 203, 92, 0.55)); }
